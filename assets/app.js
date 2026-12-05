@@ -582,7 +582,11 @@ function reportNotice(report) {
     issues.push('证据不足，暂无法诊断：没有可用于分析的文献（缺少摘要/摘录）。');
   }
   if (report.corpus.untagged.length) {
-    issues.push(`${report.corpus.untagged.length} 篇未识别到主题词，未纳入主题矩阵。`);
+    if (report.overview.paperCount && report.corpus.untagged.length === report.overview.paperCount) {
+      issues.push(`全部 ${report.corpus.untagged.length} 篇未识别到主题词，请检查文献语言与受控词表。`);
+    } else {
+      issues.push(`${report.corpus.untagged.length} 篇未识别到主题词，未纳入主题矩阵。`);
+    }
   }
   if (report.warnings.length) {
     issues.push(`${report.warnings.length} 条证据/结果在校验后被剔除或受限。`);
@@ -775,7 +779,7 @@ function renderReport(report) {
   if (!Number.isNaN(parsed.getTime())) {
     time = parsed.toLocaleString('zh-CN', { hour12: false }).replace(/\//g, '-');
   }
-  $('#reportMeta').textContent = `算法 v${meta.algorithmVersion} · 词表 v${meta.lexiconVersion} · 生成于 ${time} · 语料短哈希 ${meta.corpusHash}`;
+  $('#reportMeta').textContent = `代码 v${meta.codeVersion || '0.2'} · 算法 v${meta.algorithmVersion} · 词表 v${meta.lexiconVersion} · 生成于 ${time} · 语料短哈希 ${meta.corpusHash}`;
   $('#rcPapers').textContent = String(report.overview.paperCount);
   $('#rcGaps').textContent = String(report.gaps.length);
   $('#rcConflicts').textContent = String(report.conflicts.length);
@@ -889,9 +893,9 @@ function openEvidence(paperId, sentence, field) {
   let usedField = field || 'abstract';
   let source = fieldText(paper, usedField);
   let hl = highlightSource(source, sentence);
-  if (!hl.found) {
+  // 来源字段优先级：abstract > fulltext_excerpt > title
+  if (!hl.found || usedField !== 'abstract') {
     for (const f of ['abstract', 'fulltext_excerpt', 'title']) {
-      if (f === usedField) continue;
       const s = fieldText(paper, f);
       const h = highlightSource(s, sentence);
       if (h.found) {
