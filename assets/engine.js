@@ -9,10 +9,12 @@
  *   toMarkdown / computeHash / llm
  */
 
+export const CODE_VERSION = '0.2';
 export const ALGORITHM_VERSION = '1.0.0';
 export const LEXICON_VERSION = '1.0';
 
 export const Constants = Object.freeze({
+  codeVersion: CODE_VERSION,
   algorithmVersion: ALGORITHM_VERSION,
   lexiconVersion: LEXICON_VERSION,
   maxPapers: 200,
@@ -189,8 +191,14 @@ function cleanText(value) {
   return String(value).replace(/\u0000/g, '').replace(/\r\n?/g, '\n');
 }
 
+/** 保留原始换行（CRLF）的字段清洗：证据偏移必须与原始字段一致。 */
+function cleanFieldText(value) {
+  if (value == null) return '';
+  return String(value).replace(/\u0000/g, '');
+}
+
 function trimTo(value, max) {
-  const s = cleanText(value);
+  const s = cleanFieldText(value);
   return s.length > max ? s.slice(0, max) : s;
 }
 
@@ -267,7 +275,7 @@ function containsAnyNormalized(hay, aliases) {
 }
 
 function splitSentences(text) {
-  const s = cleanText(text);
+  const s = cleanFieldText(text);
   const out = [];
   let start = 0;
   const push = (a, b) => {
@@ -296,7 +304,7 @@ function splitSentences(text) {
 }
 
 function splitClauses(text) {
-  const s = cleanText(text);
+  const s = cleanFieldText(text);
   const re = /(?:，|,|、|；|;|然而|但是|但|\bwhile\b|\bhowever\b|\bwhereas\b|\bbut\b)/gi;
   const out = [];
   let last = 0;
@@ -323,7 +331,7 @@ function preparePaperText(paper) {
   const fields = ['title', 'abstract', 'fulltext_excerpt'];
   const out = [];
   for (const field of fields) {
-    const text = cleanText(paper[field]);
+    const text = cleanFieldText(paper[field]);
     if (!text) continue;
     const fieldRank = field === 'abstract' ? 0 : (field === 'fulltext_excerpt' ? 1 : 2);
     const sentences = splitSentences(text).map(sent => ({
@@ -457,12 +465,14 @@ function normalizeYear(value) {
 
 function makePaper(raw, fallbackId) {
   const title = trimTo(raw.title, 400).trim();
-  const abstract = trimTo(raw.abstract, 200000).trim();
-  const excerpt = trimTo(raw.fulltext_excerpt, 200000).trim();
+  // abstract / fulltext_excerpt 保留原始换行，证据 start/end 才能与原始字段对齐。
+  const abstract = trimTo(raw.abstract, 200000);
+  const excerpt = trimTo(raw.fulltext_excerpt, 200000);
   const year = normalizeYear(raw.year);
+  const abstractTrimmed = abstract.trim();
   let quality = raw.quality;
   if (!['ok', 'partial', 'missing', 'needs_review'].includes(quality)) {
-    quality = abstract ? (abstract.length < 30 ? 'partial' : 'ok') : 'missing';
+    quality = abstractTrimmed ? (abstractTrimmed.length < 30 ? 'partial' : 'ok') : 'missing';
   }
   const id = cleanText(raw.id).trim() || fallbackId;
   return {
@@ -523,6 +533,7 @@ function parseTxtBlock(block, index, options) {
     quality: abstract ? (abstract.length < 30 ? 'partial' : 'ok') : 'missing',
     source_file: options.sourceFile || '',
   }, `P${(options.startIndex || 0) + index + 1}`);
+  paper.idIsAuto = true;
   return { paper, warnings };
 }
 
@@ -629,14 +640,17 @@ export function parseCsv(text, options = {}) {
       return;
     }
     const get = (key) => (idx[key] >= 0 ? cleanText(cells[idx[key]]).trim() : '');
-    papers.push(makePaper({
+    const explicitId = get('id');
+    const paper = makePaper({
       title,
       abstract: get('abstract'),
       authors: get('authors'),
       year: get('year'),
-      id: get('id'),
+      id: explicitId,
       source_file: options.sourceFile || '',
-    }, `C${i + 1}`));
+    }, `C${i + 1}`);
+    paper.idIsAuto = !explicitId;
+    papers.push(paper);
   });
   if (!papers.length && !errors.length) errors.push('CSV 没有包含 title 的数据行');
   return { papers, errors, warnings, empty: false };
@@ -681,7 +695,7 @@ export function parseJson(text, options = {}) {
       errors.push(`第 ${i + 1} 项字段 year 类型错误，已跳过`);
       return;
     }
-    papers.push(makePaper({
+    const paper = makePaper({
       title: item.title,
       abstract: item.abstract || '',
       authors: item.authors || '',
@@ -693,7 +707,9 @@ export function parseJson(text, options = {}) {
       lang: item.lang || '',
       quality: item.quality || '',
       duplicateOf: item.duplicateOf || null,
-    }, `J${i + 1}`));
+    }, `J${i + 1}`);
+    paper.idIsAuto = !item.id;
+    papers.push(paper);
   });
   return { papers, errors, warnings, empty: false };
 }
@@ -729,6 +745,15 @@ export function parseFiles(files, options = {}) {
     if (p && p.title) seenTitles.add(normTitleKey(p.title));
   }
 
+  const reservedIds = new Set();
+  let autoCounter = existing.length + 1;
+  const nextAutoId = () => {
+    while (seenIds.has(`P${autoCounter}`) || reservedIds.has(`P${autoCounter}`)) autoCounter += 1;
+    const id = `P${autoCounter}`;
+    autoCounter += 1;
+    return id;
+  };
+
   const addPaper = (paper, fileName) => {
     const textLength = (paper.title || '').length + (paper.abstract || '').length + (paper.fulltext_excerpt || '').length;
     if (textLength > maxChars) {
@@ -744,27 +769,26 @@ export function parseFiles(files, options = {}) {
       skipped.push({ id: paper.id, title: paper.title, reason: 'over_limit' });
       return;
     }
-    const idKey = paper.id ? String(paper.id) : '';
+    const isAutoId = paper.idIsAuto === true;
+    const idKey = isAutoId ? '' : (paper.id ? String(paper.id) : '');
     const titleKey = normTitleKey(paper.title);
-    if ((idKey && seenIds.has(idKey)) || (titleKey && seenTitles.has(titleKey))) {
+    // 自动生成的 ID 不按“重复 ID”跳过：跨文件重新分配全局唯一 ID。
+    if ((!isAutoId && idKey && seenIds.has(idKey)) || (titleKey && seenTitles.has(titleKey))) {
       warnings.push(`${fileName}：重复文献「${paper.title}」已跳过`);
       skipped.push({ id: paper.id, title: paper.title, reason: 'duplicate' });
       return;
     }
-    let id = paper.id;
-    if (!id) {
-      let n = papers.length + existing.length + 1;
-      while (seenIds.has(`P${n}`)) n += 1;
-      id = `P${n}`;
-    }
+    const id = isAutoId || !paper.id ? nextAutoId() : paper.id;
     const p = { ...paper, id };
+    delete p.idIsAuto;
     if (!p.source_file) p.source_file = fileName;
-    if (idKey) seenIds.add(idKey);
+    if (!isAutoId && idKey) seenIds.add(idKey);
     seenIds.add(String(id));
     if (titleKey) seenTitles.add(titleKey);
     papers.push(p);
   };
 
+  const parsedEntries = [];
   for (const entry of files) {
     const name = cleanText(entry && entry.name).trim() || '未命名文件';
     const text = cleanText(entry && entry.text);
@@ -783,7 +807,16 @@ export function parseFiles(files, options = {}) {
     }
     for (const e of res.errors) errors.push(`${name}：${e}`);
     for (const w of res.warnings) warnings.push(`${name}：${w}`);
-    for (const p of res.papers) addPaper(p, name);
+    parsedEntries.push({ name, papers: res.papers });
+  }
+  // 先预留所有显式 ID，避免自动 ID 抢占后续文件中的显式 ID。
+  for (const entry of parsedEntries) {
+    for (const p of entry.papers) {
+      if (!p.idIsAuto && p.id) reservedIds.add(String(p.id));
+    }
+  }
+  for (const entry of parsedEntries) {
+    for (const p of entry.papers) addPaper(p, entry.name);
   }
   return { papers, errors, warnings, skipped, empty: papers.length === 0 };
 }
@@ -1013,7 +1046,7 @@ function buildConflicts(tagged, analysisPapers) {
   const conflicts = [];
   const findingsByOutcome = new Map();
   for (const p of tagged) {
-    if (p.quality === 'partial') continue;
+    if (p.partial) continue;
     for (const out of p.dims.outcome || []) {
       const def = LEXICON.outcomes.find(d => d.value === out.value);
       if (!def) continue;
@@ -1142,9 +1175,9 @@ function buildTrends(analysisPapers) {
 /* ------------------------------------------------------------------ */
 
 function locateInField(paper, sentence, field) {
-  const text = cleanText(paper[field]);
+  const text = cleanFieldText(paper[field]);
   if (!text) return null;
-  const needle = cleanText(sentence).trim();
+  const needle = cleanFieldText(sentence).trim();
   if (!needle) return null;
   const direct = text.indexOf(needle);
   if (direct >= 0) return { field, sentence: needle, start: direct, end: direct + needle.length };
@@ -1319,7 +1352,7 @@ function buildGaps(tagged, coverage, conflicts, trends, options, paperMap, warni
 }
 
 function mostCommonNonPartial(paperList, dimension) {
-  return pickTopTag(paperList.filter(p => p.quality !== 'partial'), dimension);
+  return pickTopTag(paperList.filter(p => !p.partial), dimension);
 }
 
 function dataNeedFor(objectValue, rowLabel) {
@@ -1357,7 +1390,7 @@ function buildSuggestions(gaps, tagged, paperMap, warnings, options) {
     const risk = '需核查数据可得性、共同趋势与样本选择；规则引擎无法判断识别策略是否成立。';
     const rowEvidence = [];
     for (const p of rowPapers) {
-      if (p.quality === 'partial') continue;
+      if (p.partial) continue;
       if (p.topic && p.topic.evidence && p.topic.evidence.length) {
         const ev = p.topic.evidence[0];
         rowEvidence.push({ paperId: p.id, title: p.title, field: ev.field, sentence: ev.sentence, start: ev.start, end: ev.end });
@@ -1365,7 +1398,7 @@ function buildSuggestions(gaps, tagged, paperMap, warnings, options) {
     }
     const gapEvidence = (gap.evidence || []).filter(e => {
       const p = paperMap.get(e.paperId);
-      return p && p.quality !== 'partial';
+      return p && !p.partial;
     });
     const seenEv = new Set();
     const evidence = [];
@@ -1527,7 +1560,7 @@ export function analyzeCorpus(papers, options = {}) {
     const ev = validateEvidenceList(s.evidence, paperMap, warnings, `建议 ${s.id}`)
       .filter(e => {
         const p = paperMap.get(e.paperId);
-        return p && p.quality !== 'partial';
+        return p && !p.partial;
       });
     if (!ev.length) {
       warnings.push(`建议 ${s.id} 校验后无可用证据，已剔除`);
@@ -1548,6 +1581,7 @@ export function analyzeCorpus(papers, options = {}) {
   delete optionSnapshot.generatedAt;
   const report = {
     meta: {
+      codeVersion: CODE_VERSION,
       algorithmVersion: ALGORITHM_VERSION,
       lexiconVersion: LEXICON_VERSION,
       generatedAt: opts.generatedAt,
@@ -1626,6 +1660,7 @@ export function toMarkdown(report) {
   L.push('# 缺口挖掘报告', '');
   L.push('## 0. 元信息');
   L.push(`- 生成时间：${mdLine(R.meta.generatedAt)}`);
+  L.push(`- 代码版本：v${mdLine(R.meta.codeVersion || CODE_VERSION)}`);
   L.push(`- 算法版本：v${mdLine(R.meta.algorithmVersion)} / 词表版本：v${mdLine(R.meta.lexiconVersion)}`);
   L.push(`- 语料规模：${R.meta.papers} 篇（${yearText}；中 ${R.meta.langs.zh} / 英 ${R.meta.langs.en}）`);
   L.push(`- 语料短哈希：${mdLine(R.meta.corpusHash)}`);
@@ -1742,6 +1777,7 @@ export const llm = Object.freeze({
 export default {
   Constants,
   LEXICON,
+  CODE_VERSION,
   ALGORITHM_VERSION,
   LEXICON_VERSION,
   analyzeCorpus,
