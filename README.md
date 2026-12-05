@@ -6,6 +6,14 @@
 - 数据不出浏览器：不上传、不写入 localStorage；刷新后需重新导入。
 - 输出为规则引擎生成的**候选线索**，不是文献事实或学术结论。
 
+## 公网链接
+
+- GitHub Pages：<https://hjy19960324.github.io/gap-mining-assistant/>
+- 代码仓库：<https://github.com/Hjy19960324/gap-mining-assistant>
+- 部署方式：`main` 分支根目录；GitHub Pages；`.nojekyll` 已就位。
+
+> 页面首次打开后需点击「加载演示语料（42 篇）」；若显示「正在读取内置语料摘要」，等待片刻或刷新即可。
+
 ## 运行方式
 
 在本目录（`06-MVP/`）启动任意静态 HTTP 服务：
