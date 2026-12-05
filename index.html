@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<title>缺口挖掘助手 · 文献集缺口诊断</title>
+<link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./index.html">
+      <span class="brand-mark" aria-hidden="true">缺</span>
+      <span>
+        <span class="brand-name">缺口挖掘助手</span>
+        <span class="brand-sub">Gap Mining Assistant</span>
+      </span>
+    </a>
+    <span class="topbar-spacer"></span>
+    <span class="chip"><span class="dot"></span>纯本地运行 · 数据不上传</span>
+    <button class="btn small ghost" id="helpBtn" type="button">使用说明</button>
+  </div>
+</header>
+
+<main class="shell">
+  <nav class="stepper" aria-label="流程步骤">
+    <span class="step active" id="step1"><span class="num">1</span>导入文献</span>
+    <span class="step-line" aria-hidden="true"></span>
+    <span class="step" id="step2"><span class="num">2</span>开始诊断</span>
+    <span class="step-line" aria-hidden="true"></span>
+    <span class="step" id="step3"><span class="num">3</span>缺口报告</span>
+    <span class="step-line" aria-hidden="true"></span>
+    <span class="step" id="step4"><span class="num">4</span>导出</span>
+  </nav>
+
+  <div id="globalError" class="error-bar" role="alert" hidden>
+    <div class="eb-head">
+      <div><b>操作未完成</b><div id="globalErrorIntro"></div></div>
+      <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
+        <button class="btn small" id="showReportBtn" type="button" hidden>查看上次报告</button>
+        <button class="eb-close" id="errorClose" type="button" aria-label="关闭错误提示">×</button>
+      </div>
+    </div>
+    <ul id="globalErrorList"></ul>
+  </div>
+
+  <!-- ============ import ============ -->
+  <section id="view-import" aria-labelledby="importTitle">
+    <div class="hero">
+      <div class="hero-copy">
+        <h1 id="importTitle">从一批文献里，找到还没人做的题。</h1>
+        <p>导入你收集的文献，助手会抽取主题、方法与结论方向，构建覆盖矩阵，定位研究空白与结论冲突，并给出带证据的候选选题。不检索、不代写，只做你手上这批文献的诊断。</p>
+        <div class="hero-actions">
+          <button class="btn primary" id="loadDemoBtn" type="button">加载演示语料（42 篇）</button>
+          <button class="btn" id="pasteJumpBtn" type="button">粘贴自己的文献</button>
+          <button class="btn" id="uploadJumpBtn" type="button">上传文件</button>
+        </div>
+        <p class="hint">演示语料来自 58 篇 AI 就业主题文献，排除 14 篇不可用与 2 篇重复版本后，实际分析 42 篇。</p>
+      </div>
+      <aside class="stat-card" aria-label="当前语料概览">
+        <h3>当前语料</h3>
+        <div class="stat-grid">
+          <div class="stat"><b id="statPapers">—</b><span>篇分析文献</span></div>
+          <div class="stat"><b id="statYears">—</b><span>年份跨度</span></div>
+          <div class="stat"><b id="statLangs">—</b><span>中文 / 英文</span></div>
+          <div class="stat"><b id="statQuality">—</b><span>完整 / 部分摘要</span></div>
+        </div>
+        <div class="note">语料只使用题录、摘要与截断摘录，不上传 PDF 原件；所有计算在浏览器本地完成。</div>
+      </aside>
+    </div>
+
+    <div class="panel">
+      <div class="tabs" role="tablist" aria-label="导入方式">
+        <button class="tab active" data-imptab="demo" id="tab-demo" role="tab" aria-selected="true" aria-controls="panel-demo" type="button">演示语料</button>
+        <button class="tab" data-imptab="paste" id="tab-paste" role="tab" aria-selected="false" aria-controls="panel-paste" type="button">粘贴文本</button>
+        <button class="tab" data-imptab="upload" id="tab-upload" role="tab" aria-selected="false" aria-controls="panel-upload" type="button">上传文件</button>
+      </div>
+
+      <div class="tab-body">
+        <div class="tab-panel" id="panel-demo" role="tabpanel" aria-labelledby="tab-demo">
+          <div class="section-title">
+            <h3>AI 就业主题演示语料</h3>
+            <span class="sub" id="demoStatus">正在读取内置语料摘要…</span>
+          </div>
+          <p class="hint" style="margin-top:0">点击「加载演示语料」把分析集载入当前会话。分析集已排除 14 篇扫描/乱码标记与 2 篇重复版本；加载后可在下方清单逐篇查看摘要并移除。</p>
+          <div class="parse-row">
+            <button class="btn primary" id="loadDemoBtn2" type="button">加载演示语料（42 篇）</button>
+            <span class="hint" id="demoMetaLine">语料文件：data/corpus.json</span>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="panel-paste" role="tabpanel" aria-labelledby="tab-paste" hidden>
+          <label for="pasteInput" class="sr-only">粘贴文献文本</label>
+          <textarea class="textarea" id="pasteInput" placeholder="每篇文献用独占一行的 --- 或 === 分隔；首行可为标题，其后为摘要。例如：&#10;&#10;生成式人工智能如何影响中国劳动力薪资&#10;年份: 2026&#10;本文基于招聘平台数据……&#10;---&#10;大语言模型对劳动力需求的影响&#10;作者: 张三&#10;年份: 2026&#10;文章基于上市公司招聘数据……"></textarea>
+          <div class="parse-row">
+            <button class="btn primary" id="parsePasteBtn" type="button">解析文本并加入清单</button>
+            <span class="hint" id="pasteFeedback">支持行首元数据：标题:/作者:/年份:；空文本会提示「未检测到内容」。</span>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="panel-upload" role="tabpanel" aria-labelledby="tab-upload" hidden>
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择或拖入文献文件">
+            <b>选择自备文件</b>
+            <span>支持 .txt / .md / .json / .csv；单文件 ≤10MB，合并后最多 200 篇，单篇 ≤8 万字符</span>
+            <div class="parse-row" style="justify-content:center">
+              <button class="btn" id="pickFileBtn" type="button">选择文件</button>
+            </div>
+            <input type="file" id="fileInput" multiple accept=".txt,.md,.json,.csv" hidden>
+          </div>
+          <p class="hint">编码优先 UTF-8，失败回退 GBK。PDF 不支持，请粘贴摘要或转换为文本；单个文件失败不影响其他文件。</p>
+          <div class="file-list" id="fileList" aria-live="polite"></div>
+        </div>
+
+        <div class="corpus-block" id="corpusBlock" hidden>
+          <div class="corpus-head">
+            <h3 id="corpusTitle">当前清单</h3>
+            <span class="sub hint" id="corpusSub">点击行可查看摘要</span>
+          </div>
+          <div class="corpus-chips" id="corpusChips"></div>
+          <div class="paper-table" id="corpusTable" aria-label="当前语料清单"></div>
+          <div class="inline-list" id="untaggedInline" hidden></div>
+          <details class="skipped" id="skippedWrap" hidden>
+            <summary id="skippedSummary">已排除/跳过的文献</summary>
+            <ul id="skippedList"></ul>
+          </details>
+          <div id="importWarnings" class="hint" role="status"></div>
+        </div>
+      </div>
+
+      <div class="analyze-bar">
+        <span class="count">已就绪 <b id="readyCount">0</b> 篇 · 预计数秒内完成</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="clearBtn" type="button">清空清单</button>
+          <button class="btn primary" id="analyzeBtn" type="button">开始诊断</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ analyzing ============ -->
+  <section id="view-analyzing" aria-labelledby="analyzingTitle" hidden>
+    <div class="analyzing">
+      <h2 id="analyzingTitle">正在诊断文献集</h2>
+      <p id="analyzingSub">规则引擎会在本地完成六个步骤，不会上传任何内容。</p>
+      <div class="stages" id="stages" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- ============ report ============ -->
+  <section id="view-report" aria-labelledby="reportTitle" hidden>
+    <div class="report-head">
+      <div>
+        <h2 id="reportTitle">缺口诊断报告</h2>
+        <div class="meta" id="reportMeta"></div>
+      </div>
+      <div class="report-actions">
+        <button class="btn small" id="backBtn" type="button">← 返回导入</button>
+        <button class="btn small" id="exportJsonBtn" type="button">导出 JSON</button>
+        <button class="btn small primary" id="exportMdBtn" type="button">导出 Markdown</button>
+      </div>
+    </div>
+
+    <div class="notice" id="reportNotice">
+      <span aria-hidden="true">ⓘ</span>
+      <span id="reportNoticeText">报告由本地规则引擎生成；每条结论均附证据，可在抽屉中核对原文片段。</span>
+    </div>
+
+    <div class="stat-cards">
+      <div class="stat-card"><b id="rcPapers">0</b><span>分析文献</span></div>
+      <div class="stat-card"><b id="rcGaps">0</b><span>候选缺口</span></div>
+      <div class="stat-card"><b id="rcConflicts">0</b><span>结论冲突</span></div>
+      <div class="stat-card"><b id="rcSuggestions">0</b><span>选题建议</span></div>
+    </div>
+
+    <nav class="report-tabs" role="tablist" aria-label="报告模块">
+      <button class="rtab active" data-rtab="overview" role="tab" aria-selected="true" type="button">总览</button>
+      <button class="rtab" data-rtab="gaps" role="tab" aria-selected="false" type="button">研究空白</button>
+      <button class="rtab" data-rtab="conflicts" role="tab" aria-selected="false" type="button">结论冲突</button>
+      <button class="rtab" data-rtab="trends" role="tab" aria-selected="false" type="button">趋势</button>
+      <button class="rtab" data-rtab="suggestions" role="tab" aria-selected="false" type="button">选题建议</button>
+    </nav>
+
+    <div class="rpanel" id="rpanel-overview">
+      <div class="section-title">
+        <h3>最值得先看的五件事</h3>
+        <span class="sub">按缺口分数排序 · 可点开证据核对</span>
+      </div>
+      <div class="gap-list" id="topGaps"></div>
+      <div class="inline-list" id="untaggedNote" hidden></div>
+      <div class="disclaimer">规则引擎基于摘要/摘录给出候选缺口，不等同于文献事实；选题前请核对全文与领域知识。</div>
+    </div>
+
+    <div class="rpanel" id="rpanel-gaps" hidden>
+      <div class="section-title">
+        <h3>覆盖矩阵与缺口</h3>
+        <span class="sub">行＝主题，列＝方法/地区/对象/时期；灰格为样本不足</span>
+      </div>
+      <div class="filter-row" id="matrixTabs"></div>
+      <div class="matrix-wrap"><div class="matrix" id="matrix"></div></div>
+      <div class="matrix-legend">
+        <span><i class="legend-swatch" style="background:#f4f2ed"></i>样本不足</span>
+        <span><i class="legend-swatch" style="background:#eef3f8"></i>1–2 篇</span>
+        <span><i class="legend-swatch" style="background:#c5d7e8"></i>覆盖较好</span>
+        <span><i class="legend-swatch" style="background:#f7e9e5"></i>零格（缺口）</span>
+        <span><i class="legend-swatch" style="background:#f6efdf"></i>薄格</span>
+      </div>
+      <div class="inline-list" id="matrixHint"></div>
+
+      <div class="section-title" style="margin-top:24px">
+        <h3>缺口清单</h3>
+        <span class="sub" id="gapCountLabel"></span>
+      </div>
+      <div class="filter-row" id="gapFilters"></div>
+      <div class="gap-list" id="gapList"></div>
+    </div>
+
+    <div class="rpanel" id="rpanel-conflicts" hidden>
+      <div class="section-title">
+        <h3>同一结果上的分歧</h3>
+        <span class="sub">正/负结论并列；情境差异大时标为「条件性冲突」</span>
+      </div>
+      <div id="conflictList"></div>
+    </div>
+
+    <div class="rpanel" id="rpanel-trends" hidden>
+      <div class="section-title">
+        <h3>年度分布与主题动量</h3>
+        <span class="sub">最近两年相对此前年均篇数的变化</span>
+      </div>
+      <div class="trend-grid">
+        <div>
+          <div class="bars" id="yearBars" aria-label="年度文献数"></div>
+          <div class="bar-labels" id="yearLabels" aria-hidden="true"></div>
+          <div class="inline-list" id="trendNote"></div>
+        </div>
+        <div id="topicTrends"></div>
+      </div>
+    </div>
+
+    <div class="rpanel" id="rpanel-suggestions" hidden>
+      <div class="section-title">
+        <h3>候选选题</h3>
+        <span class="sub">由高价值缺口转写 · 每条与一个缺口一一对应</span>
+      </div>
+      <div id="suggestionList"></div>
+      <div class="disclaimer">「设计建议」是方法建议而非文献结论；识别策略与数据可得性需自行核验。</div>
+    </div>
+  </section>
+</main>
+
+<p class="footer-note">
+  缺口挖掘助手 · MVP v1.0（2026-12-05）· 纯前端、无外部依赖、无 CDN<br>
+  免责声明：本工具输出为规则引擎生成的候选缺口与候选选题，需结合全文与领域知识人工核验，不构成学术结论。
+</p>
+
+<!-- evidence drawer -->
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-label="证据面板">
+  <div class="drawer-head">
+    <div>
+      <h3 id="drawerTitle">证据</h3>
+      <div class="meta" id="drawerMeta"></div>
+    </div>
+    <button class="drawer-close" id="drawerClose" type="button" aria-label="关闭证据面板">×</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<noscript>
+  <div class="module-warn">本工具需要启用 JavaScript 才能运行。</div>
+</noscript>
+<div id="moduleWarn" class="module-warn" hidden>
+  当前浏览器不支持 ES Modules，无法运行本工具。请升级到近两年的 Chrome / Edge 版本，或通过本地 HTTP 服务打开。
+</div>
+
+<script type="module" src="./assets/app.js"></script>
+<script nomodule>
+  document.getElementById('moduleWarn').hidden = false;
+</script>
+</body>
+</html>
