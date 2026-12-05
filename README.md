@@ -1,4 +1,4 @@
-# 缺口挖掘助手（Gap Mining Assistant）MVP
+# 缺口挖掘助手（Gap Mining Assistant）MVP v0.2
 
 对一批已有文献做结构化诊断：抽取主题、方法、地区、对象、结果变量与时期标签，构建覆盖矩阵，识别研究空白与结论冲突，生成带证据的候选选题，并导出 Markdown / JSON。
 
